@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Liedjeskaarten</title>
 <meta name="description" content="Liedjesquiz voor één gsm: luister en raad titel, artiest en jaar.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#3a0d1c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23d93a26'/%3E%3Cpath d='M9 17V7l8-2v10' fill='none' stroke='%23fff3dc' stroke-width='2'/%3E%3Ccircle cx='7' cy='17' r='2.5' fill='%23fff3dc'/%3E%3Ccircle cx='15' cy='15' r='2.5' fill='%23fff3dc'/%3E%3C/svg%3E">
 <style>
@@ -32,7 +33,7 @@ header{display:flex;align-items:center;gap:8px}
 header h1{font-size:32px;flex:1}
 .ico{width:44px;padding:0;display:grid;place-items:center}
 .seg{display:flex;background:var(--deep);border-radius:14px;padding:4px;gap:4px}
-.seg button{flex:1;padding:4px 8px;min-height:44px;color:var(--soft);font-weight:600}
+.seg button{flex:1 1 auto;white-space:nowrap;padding:4px 8px;min-height:44px;color:var(--soft);font-weight:600}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--dark)}
 #turn{text-align:center;padding:12px 0 4px}
 #turn b{display:block;font-size:34px;overflow-wrap:anywhere}
@@ -54,6 +55,15 @@ header h1{font-size:32px;flex:1}
 #yr{font-size:clamp(48px,25cqh,104px);color:var(--red2);line-height:.9}
 #ti{font-weight:700;font-size:clamp(18px,6.4cqh,27px);line-height:1.15}
 #ar{font-size:clamp(15px,5cqh,20px)}
+/* YouTube: minstens 200x200, niets erbovenop. De stapel en de kaart verdwijnen zolang de video er staat. */
+#yt{position:absolute;inset:0;margin:auto;width:min(100cqw,640px);height:clamp(200px,min(100cqw,640px)*.64,max(200px,100cqh - 12px));background:#000;box-shadow:0 0 0 6px var(--deep);visibility:hidden}
+#yt iframe{width:100%;height:100%;border:0;display:block}
+.video #yt{visibility:visible;z-index:2;animation:slide .5s var(--ease)}
+@keyframes slide{from{transform:translateY(24px)}}
+#table.video{min-height:212px}
+#table.video .pile,#table.video .card{opacity:0;visibility:hidden}
+#app:has(.video){overflow-y:auto}
+@media(max-height:560px){#app:has(.video) :is(#deck,#turn){display:none}}
 .bars{position:absolute;left:0;right:0;bottom:11%;display:flex;justify-content:center;gap:6px;height:12%;align-items:center}
 .bars i{width:6px;height:100%;border-radius:3px;background:var(--gold);transform:scaleY(.15);transition:transform .3s var(--ease)}
 .playing .bars i{animation:b 1.1s var(--ease) infinite alternate}
@@ -117,6 +127,7 @@ summary::-webkit-details-marker{display:none}summary small{color:var(--soft);dis
 <div id="turn">Aan de beurt<b class="goth" id="tn"></b></div>
 <div id="table"><div id="piles"></div>
 <div class="card snap" id="card"><div class="face cover" id="back"></div><div class="face front" id="front" tabindex="-1"><p id="yr" class="goth"></p><p id="ti"></p><p id="ar"></p></div></div>
+<div id="yt"><div id="ytp"></div></div>
 <div id="empty" hidden></div></div>
 <div id="foot"></div></div>
 <div class="sr" id="live" aria-live="polite"></div>
@@ -152,28 +163,54 @@ for(let i=0;i<len;i++)v.setInt16(44+i*2,Math.max(-1,Math.min(1,o[i]))*32767,true
 const aud=new Audio();aud.preload='auto';let ctx=null,src=null,raw=null,url='',useCtx=false,playing=false;
 const setPlay=p=>{playing=p;$('card').classList.toggle('playing',p);const b=$('pp');if(b){b.innerHTML=p?I.pause:I.play;b.setAttribute('aria-label',p?'Pauzeer':'Speel af')}};
 aud.onended=()=>setPlay(false);aud.onerror=()=>{if(raw)useCtx=true};
-async function load(s){stop();raw=s.n?synth(s):await getAudio(s.id);useCtx=false;if(url)URL.revokeObjectURL(url);url='';if(!raw)return;url=URL.createObjectURL(new Blob([raw.buf],{type:raw.type}));aud.src=url;aud.load()}
-function stop(){aud.pause();if(src){src.onended=null;try{src.stop()}catch{}src=null}setPlay(false)}
+let loadNr=0;
+async function load(s){const nr=++loadNr;stop();raw=null;useCtx=false;if(url)URL.revokeObjectURL(url);url='';if(s.youtubeId)return;const a=s.n?synth(s):await getAudio(s.id);if(nr!==loadNr)return;raw=a;if(!raw)return;url=URL.createObjectURL(new Blob([raw.buf],{type:raw.type}));aud.src=url;aud.load()}
+function stop(){aud.pause();if(src){src.onended=null;try{src.stop()}catch{}src=null}ytStop();setPlay(false)}
 async function start(){
+ if(isYt(cur))return ytStart();
  if(!raw){say('Van dit liedje ontbreekt de muziek. Onthul de kaart en ga verder.');return}
  if(!useCtx)try{await aud.play();setPlay(true);return}catch(e){if(e.name==='AbortError')return;if(e.name==='NotAllowedError'){say('Tik op de afspeelknop om te starten.');return}useCtx=true}
  try{ctx||=new(window.AudioContext||window.webkitAudioContext)();await ctx.resume();if(!src){const mine=raw,b=await ctx.decodeAudioData(raw.buf.slice(0));if(mine!==raw||phase==='idle')return;src=ctx.createBufferSource();src.buffer=b;src.connect(ctx.destination);src.onended=()=>{src=null;setPlay(false)};src.start()}setPlay(true)}
  catch{say('Dit bestand kan niet afgespeeld worden. Probeer het als mp3.')}}
-const pause=()=>{useCtx?ctx?.suspend():aud.pause();setPlay(false)};
-const again=()=>{if(useCtx){if(src){src.onended=null;src.stop();src=null}}else aud.currentTime=0;start()};
+const pause=()=>{if(isYt(cur))return ytPause();useCtx?ctx?.suspend():aud.pause();setPlay(false)};
+const again=()=>{if(isYt(cur)){if(ytOk)yt.seekTo(0,true);return ytStart()}if(useCtx){if(src){src.onended=null;src.stop();src=null}}else aud.currentTime=0;start()};
 try{navigator.mediaSession.metadata=new MediaMetadata({title:'Geheim liedje',artist:'Liedjeskaarten'})}catch{}
+
+/* ---- YouTube: één speler op een vaste plek, per kaart enkel een andere video ---- */
+const LISTEN='Luister en raad titel, artiest en jaar',YTID=/^[\w-]{11}$/;
+let yt=null,ytOk=false,ytDown=false,ytId='',ytUsed=false,ytState=-1,ytT=0,failed=false;const ytBad=new Set();
+const isYt=s=>!!s?.youtubeId,ytOn=()=>$('table').classList.contains('video'),ytVis=b=>$('table').classList.toggle('video',b);
+function ytInit(){if(yt||window.onYouTubeIframeAPIReady||!ytId)return;
+ window.onYouTubeIframeAPIReady=()=>{const first=ytId;yt=new YT.Player('ytp',{width:'100%',height:'100%',videoId:first,playerVars:{playsinline:1,rel:0,fs:0,origin:location.origin},events:{
+  onReady(){ytOk=true;yt.getIframe().title='Muziekvideo voor de dj';if(ytId!==first)yt.cueVideoById(ytId);if(ytOn())ytStart()},
+  onStateChange(e){ytState=e.data;if(ytState===1&&!ytOn())return yt.pauseVideo();if(!isYt(cur))return;
+   setPlay(ytState===1||(ytState===3&&playing));if(ytState===1&&phase==='drawn'&&$('hint')?.textContent!==LISTEN)say(LISTEN);if(ytState===0&&phase==='shown')ytVis(false)},
+  onAutoplayBlocked(){if(ytOn())askTap()},
+  onError(){ytBad.add(ytId);if(cur?.youtubeId===ytId)ytFail()}}})};
+ const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>{ytDown=true;if(ytOn())ytFail()};document.head.append(s)}
+/* klaarzetten zonder af te spelen */
+function ytCue(id){if(!id||(id===ytId&&!ytUsed))return;ytId=id;ytUsed=false;if(ytOk)yt.cueVideoById(id);else ytInit()}
+const askTap=()=>say('Tik op de video om te starten');
+function ytWatch(){clearTimeout(ytT);ytT=setTimeout(()=>{if(!ytOn()||ytState===1)return;if(ytState===3){say('De video laadt even');ytWatch()}else askTap()},2500)}
+function ytStart(){const id=cur.youtubeId;if(ytDown||ytBad.has(id))return ytFail();ytVis(true);$('yt').scrollIntoView({block:'nearest'});if(ytId!==id)ytCue(id);
+ if(ytOk){ytUsed=true;yt.playVideo();ytWatch()}else{say('De video laadt even');clearTimeout(ytT);ytT=setTimeout(()=>{if(!ytOk&&ytOn())ytFail()},10000)}}
+function ytPause(){clearTimeout(ytT);if(ytOk)yt.pauseVideo();if(phase==='shown')ytVis(false);setPlay(false)}
+function ytStop(){clearTimeout(ytT);if(ytOk&&ytUsed)yt.stopVideo();ytVis(false)}
+function ytFail(){ytStop();setPlay(false);if(phase!=='drawn')return;failed=true;$('card').className='card on';foot();$('live').textContent=$('hint').textContent;$('skip').focus({preventScroll:true})}
+/* andere kaart: zelfde beurt, geen punten verloren */
+function skip(){if(!failed)return;failed=false;stop();phase='idle';cur=null;$('card').className='card snap';ready();if(order.length)draw();else table()}
 
 /* ---- spel ---- */
 const ic=p=>`<svg class="i" viewBox="0 0 24 24">${p}</svg>`;
 const I={play:ic('<path d="M8 5l11 7-11 7z" fill="currentColor"/>'),pause:ic('<path d="M8 5v14M16 5v14" stroke-width="4"/>'),again:ic('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>'),eye:ic('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),bin:ic('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')};
 const nail=(x,y)=>`<circle cx="${x+1.5}" cy="${y+2}" r="8" fill="#0004"/><circle cx="${x}" cy="${y}" r="8" fill="#ffc443"/><circle cx="${x-2.4}" cy="${y-2.6}" r="2.6" fill="#fff0b8"/>`;
 const COVER=`<svg viewBox="0 0 250 350" aria-hidden="true"><rect x="38" y="38" width="174" height="274" rx="6" fill="none" stroke="#ffc443" stroke-width="2.5"/><path d="M108 208V122l56-14v84" fill="none" stroke="#fff3dc" stroke-width="9" stroke-linejoin="round"/><path d="M108 146l56-14" stroke="#fff3dc" stroke-width="9"/><ellipse cx="93" cy="209" rx="19" ry="14" fill="#fff3dc" transform="rotate(-18 93 209)"/><ellipse cx="149" cy="193" rx="19" ry="14" fill="#fff3dc" transform="rotate(-18 149 193)"/>${nail(20,20)+nail(230,20)+nail(20,330)+nail(230,330)}</svg>`;
-let songs=[],order=[],cur=null,phase='idle',who='',got=new Set(),prep=Promise.resolve();
-const own=()=>songs.filter(s=>!s.gone),lib=()=>own().length?own():DEMO;
+let songs=[],base=[],baseErr=false,order=[],cur=null,phase='idle',who='',got=new Set(),prep=Promise.resolve();
+const own=()=>songs.filter(s=>!s.gone),lib=()=>{const l=[...own(),...base];return l.length?l:DEMO},demo=()=>lib()===DEMO;
 const pool=d=>lib().filter(s=>d==='alle'||s.deck===d);
 const say=t=>{const h=$('hint');if(h)h.textContent=t;$('live').textContent=t};
 function build(){const left=pool(st.deck).filter(s=>!st.played.includes(s.id));for(let i=left.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[left[i],left[j]]=[left[j],left[i]]}order=left;ready()}
-function ready(){if(phase==='idle'&&order[0])prep=load(order[0]).catch(()=>{raw=null})}
+function ready(){if(phase==='idle'&&order[0]){prep=load(order[0]).catch(()=>{raw=null});ytCue(order.find(isYt)?.youtubeId)}}
 const parts=()=>Object.keys(PARTS).filter(k=>String(cur?.[k]||'').trim());
 function points(){const n=parts().length,g=got.size;return st.rule==='each'?g:g>=Math.min(st.rule==='two'?2:3,n)&&g?1:0}
 function table(){
@@ -187,17 +224,18 @@ function table(){
  e.innerHTML=pool(st.deck).length?`<h2>De stapel is op</h2><p>${w.length?esc(w.map(p=>p.name).join(' en '))+(w.length>1?' winnen':' wint')+` met ${top} ${top===1?'punt':'punten'}.`:'Nog niemand heeft punten.'}</p><button class="main" id="new">Nieuw spel</button><button class="quiet" id="mix">Schudden en scores houden</button>`:`<h2>Lege stapel</h2><p>In deze stapel zitten nog geen liedjes.</p><button class="main" data-go="songs">Liedjes toevoegen</button>`}
  foot()}
 function foot(pop){const f=$('foot'),strip=`<div class="row scroll" id="strip">${st.players.map((p,i)=>`<button class="chip ${i===st.turn?'now':''}" data-go="players"><span>${esc(p.name)}</span><b class="${p.id===pop?'pop':''}">${p.score}</b></button>`).join('')||'<button class="main" data-go="players" style="flex:1">Spelers toevoegen</button>'}</div>`;
- if(phase==='idle')f.innerHTML=`<p id="hint">${!order.length?'':own().length?'Tik op de stapel om een kaart te trekken':'Tik op de stapel. Dit zijn 3 voorbeeldkaarten.'}</p>${own().length?'':'<button class="quiet" data-go="songs">Eigen liedjes toevoegen</button>'}${strip}`;
- else if(phase==='drawn')f.innerHTML=`<p id="hint">Luister en raad titel, artiest en jaar</p><div id="ctl" class="rise"><button class="ico quiet" id="again" aria-label="Opnieuw vanaf het begin">${I.again}</button><button class="ico main" id="eye" aria-label="Onthul de kaart">${I.eye}</button><button class="ico quiet" id="pp"></button></div>`;
+ if(phase==='idle')f.innerHTML=`<p id="hint">${!order.length?'':baseErr?'De liedjeslijst laadt niet. Controleer je internet en herlaad.':demo()?'Tik op de stapel. Dit zijn 3 voorbeeldkaarten.':'Tik op de stapel om een kaart te trekken'}</p>${!demo()?'':'<button class="quiet" data-go="songs">Eigen liedjes toevoegen</button>'}${strip}`;
+ else if(failed)f.innerHTML=`<p id="hint">Deze video kan hier niet spelen. De beurt blijft bij ${esc(st.players[st.turn]?.name||'iedereen')}.</p><button class="main" id="skip">Andere kaart</button>`;
+ else if(phase==='drawn')f.innerHTML=`<p id="hint">${LISTEN}</p><div id="ctl" class="rise"><button class="ico quiet" id="again" aria-label="Opnieuw vanaf het begin">${I.again}</button><button class="ico main" id="eye" aria-label="Onthul de kaart">${I.eye}</button><button class="ico quiet" id="pp"></button></div>`;
  else{f.innerHTML=`<div id="award" class="rise"><div class="row" role="group" aria-label="Wat was juist?">${parts().map(k=>`<button class="tog" data-part="${k}" aria-pressed="${got.has(k)}">${PARTS[k]}</button>`).join('')}</div>${st.players.length?`<div class="row scroll" id="who" role="group" aria-label="Wie krijgt de punten?">${st.players.map(p=>`<button class="tog" data-who="${esc(p.id)}" aria-pressed="${who===p.id}">${esc(p.name)}</button>`).join('')}</div>`:''}<div class="row"><button class="ico quiet" id="pp"></button><button class="main" id="next" style="flex:1"></button></div></div>`;award()}
  setPlay(playing)}
 function award(){document.querySelectorAll('[data-part]').forEach(b=>b.setAttribute('aria-pressed',got.has(b.dataset.part)));document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',who===b.dataset.who));const n=points(),p=st.players.find(x=>x.id===who);$('next').textContent=n&&p?`+${n} voor ${p.name}, volgende kaart`:'Geen punten, volgende kaart'}
 async function draw(){if(phase!=='idle'||!order.length)return;cur=order.shift();phase='drawn';got=new Set();who=st.players[st.turn]?.id||'';st.played.push(cur.id);save();
  const c=$('card');$('back').className='face cover '+(cur.deck==='club'?'club':'');$('back').innerHTML=COVER+'<div class="bars">'+'<i></i>'.repeat(9)+'</div>';
  for(const x of['yr','ti','ar'])$(x).textContent='';
- c.className='card snap';c.offsetWidth;c.className='card on';table();$('live').textContent='Kaart getrokken, het liedje speelt';$('eye').focus({preventScroll:true});
- if(aud.src&&raw&&!useCtx)start();else{await prep;if(phase==='drawn')start()}}
-function reveal(){if(phase!=='drawn')return;phase='shown';$('yr').textContent=cur.year||'';$('ti').textContent=cur.title;$('ar').textContent=cur.artist||'';$('card').classList.add('show');table();$('live').textContent=[cur.title,cur.artist,cur.year].filter(Boolean).join(', ')}
+ c.className='card snap';c.offsetWidth;if(!isYt(cur))c.className='card on';table();$('live').textContent='Kaart getrokken, het liedje speelt';$('eye').focus({preventScroll:true});
+ if(isYt(cur)||(raw&&!useCtx))start();else{await prep;if(phase==='drawn')start()}}
+function reveal(){if(phase!=='drawn')return;phase='shown';$('yr').textContent=cur.year||'';$('ti').textContent=cur.title;$('ar').textContent=cur.artist||'';if(isYt(cur)){ytPause();$('card').className='card snap on';$('card').offsetWidth;$('card').className='card on'}$('card').classList.add('show');table();$('live').textContent=[cur.title,cur.artist,cur.year].filter(Boolean).join(', ')}
 function next(){if(phase!=='shown')return;const n=points(),p=st.players.find(x=>x.id===who);if(p&&n)p.score+=n;stop();phase='idle';cur=null;if(st.players.length)st.turn=(st.turn+1)%st.players.length;save();$('card').classList.add('away');table();if(p&&n)foot(p.id);ready();setTimeout(()=>{if(phase==='idle')$('card').className='card snap'},720)}
 
 /* ---- instellingen ---- */
@@ -206,9 +244,9 @@ function sheet(){
  $('tabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-pressed="${tab===k}">${v}</button>`).join('');
  $('body').innerHTML=tab==='players'?`${st.players.map((p,i)=>`<div class="pl"><input id="p-${i}" data-name="${i}" value="${esc(p.name)}" maxlength="24" aria-label="Naam van speler of team ${i+1}"><button data-pt="${i},-1" aria-label="Punt eraf bij ${esc(p.name)}">−</button><output>${p.score}</output><button data-pt="${i},1" aria-label="Punt erbij voor ${esc(p.name)}">+</button><button data-rm="${i}" aria-label="Verwijder ${esc(p.name)}">${I.bin}</button></div>`).join('')}<form id="addp" class="row"><input id="pname" placeholder="Naam van speler of team" maxlength="24" aria-label="Nieuwe speler of team"><button class="main" style="flex:none">Toevoegen</button></form><button class="quiet" id="zero">Nieuw spel: scores op 0</button>`
  :tab==='rules'?`<h3>Wanneer krijg je punten?</h3>${[['each','1 punt per juist antwoord','Titel, artiest en jaar: maximaal 3 punten per kaart'],['two','2 van de 3 juist','1 punt als je er minstens twee raadt'],['three','Alle 3 juist','1 punt als je alles raadt']].map(([k,a,b])=>`<label class="opt"><input type="radio" name="rule" id="r-${k}" value="${k}" ${st.rule===k?'checked':''}><span>${a}<small>${b}</small></span></label>`).join('')}<p>Heeft een lied geen artiest of jaar, zoals veel codexliederen? Dan telt enkel wat op de kaart staat.</p>`
- :`<h3>Toevoegen aan</h3><div class="seg" role="group" aria-label="Toevoegen aan stapel">${['vrienden','club'].map(k=>`<button data-add="${k}" aria-pressed="${addTo===k}">${DECKS[k]}</button>`).join('')}</div><label class="file main">Kies muziekbestanden<input type="file" id="files" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg"></label><p id="fmsg" role="status">${esc(msg)||'Je kan er meerdere tegelijk kiezen. Titel, artiest en jaar vul ik in uit het bestand of uit een naam zoals Artiest - Titel (1999).'}</p><h3>${own().length} ${own().length===1?'liedje':'liedjes'}</h3>${own().length?'<p>Liedjes blijven in deze browser, op dit toestel. Controleer de jaartallen: een heruitgave geeft soms een later jaar.</p>':''}<div id="songs">${own().map(s=>`<details data-id="${esc(s.id)}"><summary>${sum(s)}</summary><div class="ed"><label>Titel<input id="t-${s.id}" data-f="title" value="${esc(s.title)}"></label><label>Artiest<input id="a-${s.id}" data-f="artist" value="${esc(s.artist)}"></label><div class="two"><label>Jaar<input id="y-${s.id}" data-f="year" inputmode="numeric" maxlength="4" value="${esc(s.year)}"></label><label>Stapel<select id="k-${s.id}" data-f="deck">${['vrienden','club'].map(k=>`<option value="${k}" ${s.deck===k?'selected':''}>${DECKS[k]}</option>`).join('')}</select></label></div><button class="quiet" data-del="${esc(s.id)}">Verwijder liedje</button></div></details>`).join('')}</div>`}
+ :`<h3>Toevoegen aan</h3><div class="seg" role="group" aria-label="Toevoegen aan stapel">${['vrienden','club'].map(k=>`<button data-add="${k}" aria-pressed="${addTo===k}">${DECKS[k]}</button>`).join('')}</div><label class="file main">Kies muziekbestanden<input type="file" id="files" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg"></label><p id="fmsg" role="status">${esc(msg)||'Je kan er meerdere tegelijk kiezen. Titel, artiest en jaar vul ik in uit het bestand of uit een naam zoals Artiest - Titel (1999).'}</p>${base.length?`<p>${base.length} YouTube-liedjes zitten standaard in het spel.</p>`:''}<h3>${own().length} eigen ${own().length===1?'liedje':'liedjes'}</h3>${own().length?'<p>Liedjes blijven in deze browser, op dit toestel. Controleer de jaartallen: een heruitgave geeft soms een later jaar.</p>':''}<div id="songs">${own().map(s=>`<details data-id="${esc(s.id)}"><summary>${sum(s)}</summary><div class="ed"><label>Titel<input id="t-${s.id}" data-f="title" value="${esc(s.title)}"></label><label>Artiest<input id="a-${s.id}" data-f="artist" value="${esc(s.artist)}"></label><div class="two"><label>Jaar<input id="y-${s.id}" data-f="year" inputmode="numeric" maxlength="4" value="${esc(s.year)}"></label><label>Stapel<select id="k-${s.id}" data-f="deck">${['vrienden','club'].map(k=>`<option value="${k}" ${s.deck===k?'selected':''}>${DECKS[k]}</option>`).join('')}</select></label></div><button class="quiet" data-del="${esc(s.id)}">Verwijder liedje</button></div></details>`).join('')}</div>`}
 const sum=s=>`<span>${esc(s.title)}<small>${esc(s.artist)||'Geen artiest'}, ${DECKS[s.deck]}</small></span><b>${esc(s.year)||'Jaar?'}</b>`;
-const go=t=>{tab=t;sheet();if(!$('dlg').open)$('dlg').showModal()};
+const go=t=>{if(ytOn())pause();tab=t;sheet();if(!$('dlg').open)$('dlg').showModal()};
 let undo=null,tt=0,commit=null;
 function toast(m,u,c){commit?.();clearTimeout(tt);undo=u;commit=c||null;const t=$('toast');$('tm').textContent=m;$('dlg').open?$('dlg').append(t):document.body.append(t);try{t.hidePopover()}catch{}t.showPopover();tt=setTimeout(hide,6000)}
 function hide(){commit?.();commit=undo=null;try{$('toast').hidePopover()}catch{}}
@@ -224,7 +262,7 @@ async function addFiles(fs){let n=0,bad=0,i=0;try{navigator.storage?.persist?.()
  msg=`${n} ${n===1?'liedje':'liedjes'} toegevoegd.`+(bad?` ${bad} niet gelukt: misschien is de opslag vol.`:'')+(db?'':' Let op: deze browser bewaart niets, hou de pagina open.');refresh();tab='songs';sheet()}
 const closest=(e,s)=>e.target.closest(s);
 document.addEventListener('click',e=>{let b;const b0=closest(e,'button');if(!b0)return;const d=b0.dataset;
- switch(b0.id){case'draw':return draw();case'eye':return reveal();case'next':return next();case'pp':return playing?pause():start();case'again':return again();case'open':return go(own().length?'players':'songs');case'shut':return $('dlg').close();
+ switch(b0.id){case'draw':return draw();case'eye':return reveal();case'skip':return skip();case'next':return next();case'pp':return playing?pause():start();case'again':return again();case'open':return go(own().length?'players':'songs');case'shut':return $('dlg').close();
  case'tu':{const u=undo;commit=null;hide();u?.();return}
  case'mix':st.played=[];return refresh();
  case'new':case'zero':{const o=st.players.map(p=>p.score),pl=[...st.played],t=st.turn;st.players.forEach(p=>p.score=0);st.played=cur?[cur.id]:[];st.turn=0;refresh();if(b0.id==='zero')sheet();return toast('Nieuw spel gestart',()=>{st.players.forEach((p,i)=>p.score=o[i]??0);st.played=pl;st.turn=t;refresh();sheet()})}}
@@ -243,7 +281,9 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='files'&&t.fil
  if(t.dataset.name){const p=st.players[+t.dataset.name];p.name=t.value.trim()||p.name;t.value=p.name;save();return table()}
  if(t.dataset.f){const box=t.closest('details'),s=songs.find(x=>x.id===box.dataset.id);s[t.dataset.f]=t.value.trim()||(t.dataset.f==='title'?s.title:'');t.value=s[t.dataset.f];box.querySelector('summary').innerHTML=sum(s);putMeta(s).catch(()=>{});if(t.dataset.f==='deck')refresh()}});
 $('dlg').addEventListener('close',()=>document.body.append($('toast')));
-(async()=>{db=await openDb();if(db)try{songs=await tx(['meta'],'readonly',t=>t.objectStore('meta').getAll())}catch{db=null}build();table()})();
+const clean=l=>l.filter(s=>s&&YTID.test(s.youtubeId)&&s.title&&(s.deck==='vrienden'||s.deck==='club')).map(s=>({id:String(s.id||'yt-'+s.youtubeId),title:String(s.title),artist:String(s.artist||''),year:String(s.year||''),deck:s.deck,youtubeId:s.youtubeId}));
+const getBase=async()=>{try{const r=await fetch('songs.json',{cache:'no-cache'});if(!r.ok)throw 0;base=clean(await r.json())}catch{baseErr=true}};
+(async()=>{[db]=await Promise.all([openDb(),getBase()]);if(db)try{songs=await tx(['meta'],'readonly',t=>t.objectStore('meta').getAll())}catch{db=null}build();table()})();
 }
 </script>
 
