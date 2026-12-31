@@ -192,14 +192,15 @@ const again=()=>{if(isYt(cur)){if(ytOk)yt.seekTo(0,true);return ytStart()}if(use
 try{navigator.mediaSession.metadata=new MediaMetadata({title:'Geheim liedje',artist:'Liedjeskaarten'})}catch{}
 
 /* ---- YouTube: één speler op een vaste plek, per kaart enkel een andere video ---- */
-const LISTEN='Luister en raad titel, artiest en jaar',YTID=/^[\w-]{11}$/;
+/* noemt enkel wat op de kaart staat: 'titel en artiest', of ook 'jaar' */
+const listenText=()=>'Luister en raad '+new Intl.ListFormat('nl').format(parts().map(k=>PARTS[k].toLowerCase())),YTID=/^[\w-]{11}$/;
 let yt=null,ytOk=false,ytDown=false,ytId='',ytUsed=false,ytState=-1,ytT=0,failed=false;const ytBad=new Set();
 const isYt=s=>!!s?.youtubeId,ytOn=()=>$('table').classList.contains('video'),ytVis=b=>{$('table').classList.toggle('video',b);setPlay(playing)};
 function ytInit(){if(yt||window.onYouTubeIframeAPIReady||!ytId)return;
  window.onYouTubeIframeAPIReady=()=>{const first=ytId;yt=new YT.Player('ytp',{width:'100%',height:'100%',videoId:first,playerVars:{playsinline:1,rel:0,fs:0,origin:location.origin},events:{
   onReady(){ytOk=true;yt.getIframe().title='Muziekvideo voor de dj';if(ytId!==first)yt.cueVideoById(ytId);if(ytOn())ytStart()},
   onStateChange(e){ytState=e.data;if(ytState===1&&!ytOn())return yt.pauseVideo();if(!isYt(cur))return;
-   setPlay(ytState===1||(ytState===3&&playing));if(ytState===1&&phase==='drawn'&&$('hint')?.textContent!==LISTEN)say(LISTEN);if(ytState===0&&phase==='shown')ytVis(false)},
+   setPlay(ytState===1||(ytState===3&&playing));if(ytState===1&&phase==='drawn'&&$('hint')?.textContent!==listenText())say(listenText());if(ytState===0&&phase==='shown')ytVis(false)},
   onAutoplayBlocked(){if(ytOn())askTap()},
   onError(){ytBad.add(ytId);if(cur?.youtubeId===ytId)ytFail()}}})};
  const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>{ytDown=true;if(ytOn())ytFail()};document.head.append(s)}
@@ -242,7 +243,7 @@ function table(){
 function foot(pop){const f=$('foot'),strip=`<div class="row scroll" id="strip">${st.players.map((p,i)=>`<button class="chip ${i===st.turn?'now':''}" data-go="players"><span>${esc(p.name)}</span><b class="${p.id===pop?'pop':''}">${p.score}</b></button>`).join('')||'<button class="main" data-go="players" style="flex:1">Spelers toevoegen</button>'}</div>`;
  if(phase==='idle')f.innerHTML=`<p id="hint">${!order.length||(!dj&&!baseErr&&!demo())?'':baseErr?'De liedjeslijst laadt niet. Controleer je internet en herlaad.':demo()?'Dit zijn 3 voorbeeldkaarten':st.now===order[0]?.id?'Je vorige kaart ligt nog klaar. Tik erop om verder te spelen.':'Tik op de kaart om de muziek te starten'}</p>${order.length&&!dj?'<button class="main" id="djok">Ik ben de dj</button>':''}${!demo()?'':'<button class="quiet" data-go="songs">Eigen liedjes toevoegen</button>'}${strip}`;
  else if(failed)f.innerHTML=`<p id="hint">Deze video kan hier niet spelen. De beurt blijft bij ${esc(st.players[st.turn]?.name||'iedereen')}.</p><button class="main" id="skip">Andere kaart</button>`;
- else if(phase==='drawn')f.innerHTML=`<p id="hint">${LISTEN}</p><div id="ctl" class="rise"><button class="ico quiet" id="again" aria-label="Opnieuw vanaf het begin">${I.again}</button><button class="ico main" id="eye" aria-label="Onthul de kaart">${I.eye}</button><button class="ico quiet" id="pp"></button></div>`;
+ else if(phase==='drawn')f.innerHTML=`<p id="hint">${listenText()}</p><div id="ctl" class="rise"><button class="ico quiet" id="again" aria-label="Opnieuw vanaf het begin">${I.again}</button><button class="ico main" id="eye" aria-label="Onthul de kaart">${I.eye}</button><button class="ico quiet" id="pp"></button></div>`;
  else{f.innerHTML=`<div id="award" class="rise"><div class="row" role="group" aria-label="Wat was juist?">${parts().map(k=>`<button class="tog" data-part="${k}" aria-pressed="${got.has(k)}">${PARTS[k]}</button>`).join('')}</div>${st.players.length?`<div class="row scroll" id="who" role="group" aria-label="Wie krijgt de punten?">${st.players.map(p=>`<button class="tog" data-who="${esc(p.id)}" aria-pressed="${who===p.id}">${esc(p.name)}</button>`).join('')}</div>`:''}<div class="row"><button class="ico quiet" id="pp"></button><button class="main" id="next" style="flex:1"></button></div></div>`;award()}
  setPlay(playing)}
 function award(){document.querySelectorAll('[data-part]').forEach(b=>b.setAttribute('aria-pressed',got.has(b.dataset.part)));document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',who===b.dataset.who));const n=points(),p=st.players.find(x=>x.id===who);$('next').textContent=n&&p?`+${n} voor ${p.name}, volgende kaart`:'Geen punten, volgende kaart'}
